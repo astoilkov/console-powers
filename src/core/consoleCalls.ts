@@ -17,6 +17,10 @@ interface ConsoleCall {
     readonly rest: readonly (string | object)[];
 }
 
+function escapePercent(text: string): string {
+    return text.replace(/%/g, "%%");
+}
+
 class ConsoleCalls {
     #text = "";
     #rest: (string | object)[] = [];
@@ -35,13 +39,15 @@ class ConsoleCalls {
         spans = Array.isArray(spans) ? spans : [spans];
         for (const span of spans) {
             if (typeof span === "string") {
-                this.#text += span;
+                this.#text += escapePercent(span);
             } else if (span.type === "text") {
                 // splitting allows text wrapping in DevTools
                 if (this.#canSplit(span.text, span.style)) {
                     const splits = this.#split(span.text);
                     this.#text +=
-                        splits.map((split) => `%c${split}`).join("") + "%c";
+                        splits
+                            .map((split) => `%c${escapePercent(split)}`)
+                            .join("") + "%c";
                     this.#rest.push(
                         ...new Array(splits.length).fill(
                             this.#consoleStyleToString(span.style),
@@ -49,7 +55,7 @@ class ConsoleCalls {
                     );
                     this.#rest.push("");
                 } else {
-                    this.#text += `%c${span.text}%c`;
+                    this.#text += `%c${escapePercent(span.text)}%c`;
                     this.#rest.push(this.#consoleStyleToString(span.style));
                     this.#rest.push("");
                 }
@@ -83,7 +89,10 @@ class ConsoleCalls {
 
         this.#calls.push({
             method,
-            text: this.#text,
+            // With no formatting arguments, the console prints the string verbatim.
+            text: this.#rest.length
+                ? this.#text
+                : this.#text.replace(/%%/g, "%"),
             rest: this.#rest,
         });
         this.#text = "";
