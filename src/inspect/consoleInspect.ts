@@ -1,5 +1,5 @@
 import consolePrint from "../core/consolePrint";
-import inspectAny from "./inspectors/inspectAny";
+import inspectAny, { runInspector } from "./inspectors/inspectAny";
 import ConsoleSpan from "../core/ConsoleSpan";
 import isIterable from "../utils/isIterable";
 import { consoleGroup } from "../core/consoleGroup";
@@ -103,10 +103,13 @@ function inspect(
                     return [
                         consoleGroup({
                             header: inspection.spans,
-                            body: inspectIterableMultiLine(
-                                makeIterableDetails(value),
+                            body: runInspector(
+                                inspectIterableMultiLine(
+                                    makeIterableDetails(value),
+                                    options,
+                                    context,
+                                ),
                                 options,
-                                context,
                             ).spans,
                         }),
                     ];
@@ -114,22 +117,20 @@ function inspect(
                     return [
                         consoleGroup({
                             header: inspection.spans,
-                            body: inspectObjectMultiLine(
-                                value,
+                            body: runInspector(
+                                inspectObjectMultiLine(value, options, context),
                                 options,
-                                context,
                             ).spans,
                         }),
                     ];
-                } else {
-                    spans.push(...inspection.spans);
                 }
-            } else {
-                spans.push(...inspection.spans);
+            }
 
-                if (i !== values.length - 1) {
-                    spans.push(consoleText(separator));
-                }
+            for (const span of inspection.spans) {
+                spans.push(span);
+            }
+            if (i !== values.length - 1) {
+                spans.push(consoleText(separator));
             }
         }
     }

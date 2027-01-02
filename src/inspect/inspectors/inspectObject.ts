@@ -1,23 +1,21 @@
-import { ConsoleText, consoleText } from "../../core/consoleText";
+import { consoleText } from "../../core/consoleText";
 import consoleStyles from "../utils/consoleStyles";
-import inspectAny from "./inspectAny";
 import {
     ConsoleInspectContext,
     ConsoleInspectOptions,
 } from "../consoleInspect";
 import hasOnlyPrimitives from "../../utils/hasOnlyPrimitives";
-import { ConsoleObject, consoleObject } from "../../core/consoleObject";
+import { consoleObject } from "../../core/consoleObject";
 import spansLength from "../../utils/spansLength";
 import isPlainObject from "is-plain-obj";
-import indent from "../../utils/indent";
-import ConsoleInspection from "../utils/ConsoleInspection";
+import { Inspection, Inspector, render } from "../utils/ConsoleInspection";
 import keys from "../../utils/keys";
 
-export function inspectObject(
+export function* inspectObject(
     object: object,
     options: Required<ConsoleInspectOptions>,
     context: ConsoleInspectContext,
-): ConsoleInspection {
+): Inspector {
     if (!isPlainObject(object) || context.depth >= options.depth) {
         return {
             type: "inline",
@@ -26,30 +24,37 @@ export function inspectObject(
     }
 
     if (options.wrap === "single-line") {
-        return inspectObjectSingleLine(object, options, context);
+        return yield* inspectObjectSingleLine(object, options, context);
     }
 
     if (options.wrap === "multi-line") {
-        return inspectObjectMultiLine(object, options, context);
+        return yield* inspectObjectMultiLine(object, options, context);
     }
 
     // wrap is "auto", try to fit on one line
     if (hasOnlyPrimitives(object)) {
-        const inspection = inspectObjectSingleLine(object, options, context);
-        if (spansLength(inspection.spans) <= context.wrap) {
+        const inspection = yield* inspectObjectSingleLine(
+            object,
+            options,
+            context,
+        );
+        if (
+            spansLength(render(inspection, options.indent).spans) <=
+            context.wrap
+        ) {
             return inspection;
         }
     }
 
-    return inspectObjectMultiLine(object, options, context);
+    return yield* inspectObjectMultiLine(object, options, context);
 }
 
-export function inspectObjectSingleLine(
+export function* inspectObjectSingleLine(
     object: object,
     options: Required<ConsoleInspectOptions>,
     context: ConsoleInspectContext,
-): ConsoleInspection {
-    const spans: (ConsoleText | ConsoleObject)[] = [consoleText("{ ")];
+): Inspector {
+    const spans: Inspection["spans"] = [consoleText("{ ")];
 
     let index = 0;
     for (const key of keys(object, context.keys)) {
@@ -58,15 +63,12 @@ export function inspectObjectSingleLine(
         }
         spans.push(consoleText(key, consoleStyles[options.theme].dimmed));
         spans.push(consoleText(": "));
-        const inspection = inspectAny(
-            object[key as keyof typeof object],
-            options,
-            {
-                ...context,
-                depth: context.depth + 1,
+        spans.push(
+            yield {
+                value: object[key as keyof typeof object],
+                context: { ...context, depth: context.depth + 1 },
             },
         );
-        spans.push(...inspection.spans);
         index += 1;
     }
 
@@ -78,12 +80,12 @@ export function inspectObjectSingleLine(
     };
 }
 
-export function inspectObjectMultiLine(
+export function* inspectObjectMultiLine(
     object: object,
     options: Required<ConsoleInspectOptions>,
     context: ConsoleInspectContext,
-): ConsoleInspection {
-    const spans: (ConsoleText | ConsoleObject)[] = [];
+): Inspector {
+    const spans: Inspection["spans"] = [];
     const sortedKeys = keys(object, context.keys);
     const maxLength = maxKeyLength(object);
 
@@ -102,20 +104,19 @@ export function inspectObjectMultiLine(
         // }
 
         const value = object[key as keyof typeof object];
-        const inspection = inspectAny(value, options, {
-            ...context,
-            depth: context.depth + 1,
-            wrap: Math.max(
-                context.wrap - Math.max(maxLength + 2, options.indent),
-                0,
-            ),
-        });
-        if (inspection.type === "block") {
-            spans.push(consoleText("\n"));
-            spans.push(...indent(inspection.spans, options.indent));
-        } else {
-            spans.push(...inspection.spans);
-        }
+        spans.push(
+            yield {
+                value,
+                context: {
+                    ...context,
+                    depth: context.depth + 1,
+                    wrap: Math.max(
+                        context.wrap - Math.max(maxLength + 2, options.indent),
+                        0,
+                    ),
+                },
+            },
+        );
     }
     return { type: "block", spans };
 }

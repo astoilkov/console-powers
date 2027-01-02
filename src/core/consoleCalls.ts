@@ -17,6 +17,10 @@ interface ConsoleCall {
     readonly rest: readonly (string | object)[];
 }
 
+// Leave room for the next styled span before spreading arguments into a
+// native console method. Engines have different argument limits.
+const argumentBudget = 16_384;
+
 class ConsoleCalls {
     #text = "";
     #rest: (string | object)[] = [];
@@ -28,12 +32,19 @@ class ConsoleCalls {
 
     append(spans: ConsoleSpan | ConsoleSpan[]): void {
         this.#append(spans);
-        this.#addBufferedCall("log");
     }
 
-    #append(spans: ConsoleSpan | ConsoleSpan[]): void {
+    #append(
+        spans: ConsoleSpan | ConsoleSpan[],
+        method: ConsoleCall["method"] = "log",
+    ): void {
         spans = Array.isArray(spans) ? spans : [spans];
         for (const span of spans) {
+            if (this.#rest.length >= argumentBudget) {
+                this.#addBufferedCall(method);
+                // An oversized header opens its group only once.
+                method = "log";
+            }
             if (typeof span === "string") {
                 this.#text += span;
             } else if (span.type === "text") {
@@ -59,21 +70,18 @@ class ConsoleCalls {
             } else if (span.type === "group") {
                 this.#addBufferedCall("log");
 
-                this.#append(span.header);
-
-                this.#addBufferedCall(
+                this.#append(
+                    span.header,
                     span.expanded ? "group" : "groupCollapsed",
                 );
-
                 this.#append(span.body);
-
-                this.#addBufferedCall("log");
 
                 this.#addBufferedCall("groupEnd");
             } else if (span.type === "flush") {
                 this.#addBufferedCall("log");
             }
         }
+        this.#addBufferedCall(method);
     }
 
     #addBufferedCall(method: ConsoleCall["method"]): void {
@@ -103,6 +111,8 @@ class ConsoleCalls {
 
     #canSplit(text: string, style: ConsoleStyle): boolean {
         if (
+            text.length >= argumentBudget ||
+            (text.length > 1 && text.trim() === "") ||
             text.includes("https://") ||
             text.includes("http://") ||
             text.includes("www.")
